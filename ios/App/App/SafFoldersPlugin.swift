@@ -1,4 +1,5 @@
 import Capacitor
+import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -31,7 +32,7 @@ class MainViewController: CAPBridgeViewController {
  * any case). The NIKON/CUSTOMPC rules themselves live in the web code.
  */
 @objc(SafFoldersPlugin)
-public class SafFoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
+public class SafFoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
     public let identifier = "SafFoldersPlugin"
     public let jsName = "SafFolders"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -43,15 +44,25 @@ public class SafFoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDele
         CAPPluginMethod(name: "writeFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "deleteFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveFile", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickPhotoLibrary", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "pickPhotoFiles", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnNone),
     ]
+
+    private enum PickerMode {
+        case folder
+        case save(URL)
+        case photoFiles
+    }
 
     private static let maxFileBytes = 1024 * 1024
     private let kinds = ["card", "export"]
 
-    /// The call waiting on the document picker, and whether it is a folder pick or a "save as".
+    /// The call waiting on the document picker, and its mode (folder pick, save-as, or photo file import).
     private var pendingCall: CAPPluginCall?
-    private var pendingSave: URL?
+    private var pendingMode: PickerMode = .folder
+    /// The call waiting on PHPickerViewController (Photo Library import).
+    private var pendingPhotoCall: CAPPluginCall?
 
     public override func load() {
         // A card may have been inserted or removed while the app was in the background.
@@ -110,7 +121,7 @@ public class SafFoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDele
     @objc func pick(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
-            self.present(picker, for: call, saving: nil)
+            self.present(picker, for: call, mode: .folder)
         }
     }
 
@@ -132,26 +143,168 @@ public class SafFoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDele
         }
         DispatchQueue.main.async {
             let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
-            self.present(picker, for: call, saving: dir)
+            self.present(picker, for: call, mode: .save(dir))
         }
     }
 
-    private func present(_ picker: UIDocumentPickerViewController, for call: CAPPluginCall, saving: URL?) {
+    // MARK: Native photo pickers (Photo Library & Files only — no Camera / Take Photo)
+
+    private func freshPhotoStageDir() -> URL? {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("np3-picked-photos", isDirectory: true)
+        try? FileManager.default.removeItem(at: root)
+        let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        } catch {
+            return nil
+        }
+    }
+
+    private func mimeForExtension(_ ext: String) -> String {
+        let low = ext.lowercased()
+        if low == "nef" || low == "nrw" { return "image/x-nikon-nef" }
+        return UTType(filenameExtension: low)?.preferredMIMEType ?? "application/octet-stream"
+    }
+
+    private func preferredImageType(for provider: NSItemProvider) -> String {
+        let ids = provider.registeredTypeIdentifiers
+        if let nikonRaw = ids.first(where: { $0.lowercased().contains("nikon") }) { return nikonRaw }
+        if ids.contains(UTType.jpeg.identifier) { return UTType.jpeg.identifier }
+        if ids.contains("public.heic") { return "public.heic" }
+        if ids.contains(UTType.png.identifier) { return UTType.png.identifier }
+        if let img = ids.first(where: { UTType($0)?.conforms(to: .image) == true }) { return img }
+        return UTType.image.identifier
+    }
+
+    /// Open native iOS Photo Library (PHPickerViewController) without a camera option.
+    @objc func pickPhotoLibrary(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            if let previous = self.pendingPhotoCall { previous.reject("busy") }
+            self.pendingPhotoCall = call
+            var config = PHPickerConfiguration()
+            config.filter = .images
+            config.selectionLimit = 0
+            config.preferredAssetRepresentationMode = .current
+            let picker = PHPickerViewController(configuration: config)
+            picker.delegate = self
+            self.bridge?.viewController?.present(picker, animated: true)
+        }
+    }
+
+    public func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let call = pendingPhotoCall else { return }
+        pendingPhotoCall = nil
+        if results.isEmpty {
+            call.resolve(["files": []])
+            return
+        }
+        guard let stageDir = freshPhotoStageDir() else {
+            call.reject("cannot-stage")
+            return
+        }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var collected: [(Int, [String: Any])] = []
+
+        for (idx, result) in results.enumerated() {
+            let provider = result.itemProvider
+            let typeId = preferredImageType(for: provider)
+            group.enter()
+            provider.loadFileRepresentation(forTypeIdentifier: typeId) { [weak self] url, _ in
+                defer { group.leave() }
+                guard let self, let url else { return }
+                let ext = url.pathExtension.isEmpty ? (UTType(typeId)?.preferredFilenameExtension ?? "jpg") : url.pathExtension
+                let suggested = provider.suggestedName
+                let rawBase = (suggested != nil && !suggested!.isEmpty) ? suggested! : url.deletingPathExtension().lastPathComponent
+                let baseName = rawBase.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+                let displayName = baseName.lowercased().hasSuffix(".\(ext.lowercased())") ? baseName : "\(baseName).\(ext)"
+                let dest = stageDir.appendingPathComponent("\(idx)_\(displayName)")
+                do {
+                    try FileManager.default.copyItem(at: url, to: dest)
+                    if let portable = self.bridge?.portablePath(fromLocalURL: dest)?.absoluteString {
+                        let entry: [String: Any] = [
+                            "url": portable,
+                            "name": displayName,
+                            "mime": self.mimeForExtension(ext),
+                        ]
+                        lock.lock()
+                        collected.append((idx, entry))
+                        lock.unlock()
+                    }
+                } catch {
+                    // Skip unreadable asset; remaining photos still import.
+                }
+            }
+        }
+
+        group.notify(queue: .main) {
+            let sorted = collected.sorted { $0.0 < $1.0 }.map { $0.1 }
+            call.resolve(["files": sorted])
+        }
+    }
+
+    /// Open native iOS Files picker for JPEG/HEIC/PNG/RAW (NEF/NRW) photos.
+    @objc func pickPhotoFiles(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            var types: [UTType] = [.image, .rawImage]
+            for ext in ["nef", "nrw"] {
+                if let t = UTType(filenameExtension: ext) { types.append(t) }
+            }
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+            picker.allowsMultipleSelection = true
+            self.present(picker, for: call, mode: .photoFiles)
+        }
+    }
+
+    private func present(_ picker: UIDocumentPickerViewController, for call: CAPPluginCall, mode: PickerMode) {
         if let previous = pendingCall { previous.reject("busy") }
         pendingCall = call
-        pendingSave = saving
+        pendingMode = mode
         picker.delegate = self
         bridge?.viewController?.present(picker, animated: true)
     }
 
     public func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let call = pendingCall else { return }
+        let mode = pendingMode
         pendingCall = nil
-        if let saving = pendingSave {
+        pendingMode = .folder
+
+        switch mode {
+        case .save(let saving):
             try? FileManager.default.removeItem(at: saving)
             call.resolve(["saved": true])
             return
+        case .photoFiles:
+            guard let stageDir = freshPhotoStageDir() else {
+                call.reject("cannot-stage")
+                return
+            }
+            var items: [[String: Any]] = []
+            for (idx, url) in urls.enumerated() {
+                let name = url.lastPathComponent
+                let dest = stageDir.appendingPathComponent("\(idx)_\(name)")
+                do {
+                    try FileManager.default.copyItem(at: url, to: dest)
+                    if let portable = bridge?.portablePath(fromLocalURL: dest)?.absoluteString {
+                        items.append([
+                            "url": portable,
+                            "name": name,
+                            "mime": mimeForExtension(url.pathExtension),
+                        ])
+                    }
+                } catch {
+                    // Skip unreadable file; remaining selections still import.
+                }
+            }
+            call.resolve(["files": items])
+            return
+        case .folder:
+            break
         }
+
         guard let url = urls.first else {
             call.resolve([:])
             return
@@ -176,11 +329,16 @@ public class SafFoldersPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDele
 
     public func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         guard let call = pendingCall else { return }
+        let mode = pendingMode
         pendingCall = nil
-        if let saving = pendingSave {
+        pendingMode = .folder
+        switch mode {
+        case .save(let saving):
             try? FileManager.default.removeItem(at: saving)
             call.resolve(["saved": false])
-        } else {
+        case .photoFiles:
+            call.resolve(["files": []])
+        case .folder:
             call.resolve([:]) // cancelled: no uri
         }
     }

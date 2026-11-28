@@ -7,6 +7,7 @@ import { allRecipes, photoQuery, recipeById } from "../state";
 import { matchesQuery } from "./Gallery";
 import { IconClose, IconSearch } from "./Icons";
 import { PhotoLibrary } from "./PhotoLibrary";
+import { requestIosPhotoPick } from "./PhotoPickerSheet";
 
 /** The Gallery tab: every photo, grouped by the recipe it was shot with. */
 export function PhotoGallery() {
@@ -31,6 +32,10 @@ export function PhotoGallery() {
     setBusy(true);
     await importPhotos(files, { askOnUnknown: true });
     setBusy(false);
+  };
+
+  const openPicker = () => {
+    if (!requestIosPhotoPick(add)) input.current?.click();
   };
 
   return (
@@ -68,7 +73,7 @@ export function PhotoGallery() {
           <h2>{t("photoGalleryEmptyTitle")}</h2>
           <p>{t("photoGalleryEmpty")}</p>
           <p>
-            <button class="primary big" disabled={busy} onClick={() => input.current?.click()}>
+            <button class="primary big" disabled={busy} onClick={openPicker}>
               {busy ? busyLabel : `＋ ${t("importFirstPhotosBtn")}`}
             </button>
           </p>
@@ -91,7 +96,7 @@ export function PhotoGallery() {
               )}
             </div>
             <div class="toolbar-actions">
-              <button class="primary" disabled={busy} onClick={() => input.current?.click()}>
+              <button class="primary" disabled={busy} onClick={openPicker}>
                 {busy ? busyLabel : `＋ ${t("importPhotosBtn")}`}
               </button>
             </div>

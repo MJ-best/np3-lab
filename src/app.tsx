@@ -36,6 +36,7 @@ import { Logo } from "./ui/Logo";
 import { Onboarding } from "./ui/Onboarding";
 import { PhotoAssignDialog } from "./ui/PhotoAssignDialog";
 import { PhotoGallery } from "./ui/PhotoGallery";
+import { PhotoPickerSheet } from "./ui/PhotoPickerSheet";
 import { ProDialog } from "./ui/ProDialog";
 import { RecipeDetail } from "./ui/RecipeDetail";
 import { SettingsDialog } from "./ui/SettingsDialog";
@@ -343,6 +344,7 @@ export function App() {
       <TextImportDialog />
       <ImportDialog />
       <PhotoAssignDialog />
+      <PhotoPickerSheet />
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       <Onboarding />
       <ConfirmDialog />

@@ -491,6 +491,9 @@ const ko = {
   onboardStartHome: "홈으로 시작하기",
   homeCardStripTitle: "SD 카드를 연결하세요",
   homeCardStripSub: "리더기를 꽂고 카드를 선택하세요",
+  photoSourceTitle: "사진 가져오기",
+  photoSourceLibrary: "사진 보관함",
+  photoSourceFiles: "파일에서 선택",
 };
 
 type Dict = Record<keyof typeof ko, string>;
@@ -975,6 +978,9 @@ const en: Dict = {
   onboardStartHome: "Go to Home",
   homeCardStripTitle: "Connect your SD card",
   homeCardStripSub: "Plug in a reader and choose your card",
+  photoSourceTitle: "Import Photos",
+  photoSourceLibrary: "Photo Library",
+  photoSourceFiles: "Choose Files",
 };
 
 export type MessageKey = keyof typeof ko;
@@ -1463,6 +1469,9 @@ const ja: Dict = {
   onboardStartHome: "ホームへ進む",
   homeCardStripTitle: "SDカードを接続",
   homeCardStripSub: "リーダーをつないでカードを選択",
+  photoSourceTitle: "写真を取り込む",
+  photoSourceLibrary: "写真ライブラリ",
+  photoSourceFiles: "ファイルを選択",
 };
 
 const DICTS: Record<Lang, Dict> = { ko, en, ja };

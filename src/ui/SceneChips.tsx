@@ -4,6 +4,7 @@ import { PHOTO_ACCEPT } from "../raw";
 import { lang, t } from "../i18n";
 import { hasBundledPhotos } from "../render/samples";
 import { activeSample, activeSampleId, addUserPhoto, allSamples, deleteScene, setActiveSample } from "../state";
+import { requestIosPhotoPick } from "./PhotoPickerSheet";
 
 /**
  * Row of preview scenes. "My photo" comes first, so it never scrolls out of reach, followed by
@@ -12,10 +13,16 @@ import { activeSample, activeSampleId, addUserPhoto, allSamples, deleteScene, se
 export function SceneChips({ showHint = false, compact = false }: { showHint?: boolean; compact?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const own = activeSample.value?.kind === "user" ? activeSample.value : null;
+  const pickScenes = () => {
+    const handle = async (files: File[]) => {
+      for (const file of files) await addUserPhoto(file);
+    };
+    if (!requestIosPhotoPick(handle)) fileRef.current?.click();
+  };
   return (
     <div class="scenes">
       <div class="chips" role="tablist" aria-label={t("scene")}>
-        <button class="chip ghost" onClick={() => fileRef.current?.click()}>
+        <button class="chip ghost" onClick={pickScenes}>
           ＋ {t("addPhoto")}
         </button>
         <input

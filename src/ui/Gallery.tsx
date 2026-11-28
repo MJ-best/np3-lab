@@ -24,6 +24,7 @@ import { CommunityPanel } from "./CommunityPanel";
 import { useMediaQuery, usePreparedSample } from "./hooks";
 import { IconChevronDown, IconClose, IconPlus, IconSearch } from "./Icons";
 import { np3FromCard, np3FromFiles } from "./ImportDialog";
+import { requestIosPhotoPick } from "./PhotoPickerSheet";
 import { RecipeCard } from "./RecipeCard";
 import { Overlay } from "./RecipeDetail";
 import { SceneChips } from "./SceneChips";
@@ -92,7 +93,17 @@ export function Gallery() {
 
   const importOptions = (
     <>
-      <button onClick={() => runImportAction(() => photoInput.current?.click())}>{t("importPhotos")}</button>
+      <button
+        onClick={() =>
+          runImportAction(() => {
+            if (!requestIosPhotoPick((files) => importPhotos(files, { askOnUnknown: true }))) {
+              photoInput.current?.click();
+            }
+          })
+        }
+      >
+        {t("importPhotos")}
+      </button>
       <button onClick={() => runImportAction(() => (pasteOpen.value = true))}>{t("pasteText")}</button>
       <button onClick={() => runImportAction(() => openImport("imaging-cloud"))}>{t("importCloud")}</button>
       {isDesktop && !isAndroid && <button onClick={() => runImportAction(() => void importFromThisMac())}>{t("localNp3Search")}</button>}

@@ -5,6 +5,7 @@ import { deletePhoto, fullPhotoUrl, photosByRecipe, type PhotoThumb } from "../p
 import { importPhotos, photoImportProgress } from "../photoImport";
 import { PHOTO_ACCEPT } from "../raw";
 import { FrameView } from "./FrameView";
+import { requestIosPhotoPick } from "./PhotoPickerSheet";
 import { useScrollLock } from "./hooks";
 
 export function Lightbox({ photos, index, onClose, onIndex }: { photos: PhotoThumb[]; index: number; onClose: () => void; onIndex: (i: number) => void }) {
@@ -255,7 +256,13 @@ export function RecipePhotos({ recipeId, layout = "compact" }: { recipeId: strin
         <h3>
           {t("myPhotosTitle")} {photos.length > 0 && <span class="count">{photos.length}</span>}
         </h3>
-        <button class="small-btn" disabled={busy} onClick={() => input.current?.click()}>
+        <button
+          class="small-btn"
+          disabled={busy}
+          onClick={() => {
+            if (!requestIosPhotoPick(add)) input.current?.click();
+          }}
+        >
           {busy ? busyLabel : `＋ ${t("addPhotos")}`}
         </button>
         <input

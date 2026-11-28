@@ -29,6 +29,12 @@ interface PathArgs {
   path: string[];
 }
 
+interface PickedPhotoFile {
+  url: string;
+  name: string;
+  mime: string;
+}
+
 interface SafFoldersPlugin {
   pick(opts: { kind: "card" | "export" }): Promise<Partial<SafFolder>>;
   list(opts: { kind: "card" | "export" }): Promise<{ folders: SafFolder[] }>;
@@ -40,6 +46,10 @@ interface SafFoldersPlugin {
   /** Android: the bytes go ahead in their own call (see SafFoldersPlugin.stageSave). */
   stageSave(opts: { data: string }): Promise<void>;
   saveFile(opts: { name: string; mime: string; data?: string }): Promise<{ saved: boolean }>;
+  /** iOS: native PHPickerViewController (Photo Library only, no Take Photo). */
+  pickPhotoLibrary?(): Promise<{ files: PickedPhotoFile[] }>;
+  /** iOS: native UIDocumentPickerViewController for photos & Nikon RAW. */
+  pickPhotoFiles?(): Promise<{ files: PickedPhotoFile[] }>;
   haptic?(opts: { style: "selection" | "light" | "medium" | "success" | "warning" }): void;
   addListener(event: "foldersChanged", cb: () => void): Promise<PluginListenerHandle>;
 }
@@ -157,6 +167,8 @@ export interface AndroidExtras {
   forgetCard(uri: string): Promise<void>;
   /** "Save as" dialog for one file; false if cancelled. */
   saveFile(bytes: Uint8Array, fileName: string, mime: string): Promise<boolean>;
+  /** iOS only: pick photos from native Photo Library or Files (without Take Photo). */
+  pickNativePhotos?(source: "library" | "files"): Promise<File[]>;
   /** Native tactile feedback on iOS (UIFeedbackGenerator) and Android (vibration). */
   haptic(style: "selection" | "light" | "medium" | "success" | "warning"): void;
 }
@@ -198,6 +210,26 @@ export function createAndroidBridge(): (NativeBridge & AndroidExtras) | undefine
       await Saf.stageSave({ data: toBase64(bytes) });
       return (await Saf.saveFile({ name: fileName, mime })).saved;
     },
+
+    pickNativePhotos:
+      platform === "ios"
+        ? async (source) => {
+            const res = source === "library" ? await Saf.pickPhotoLibrary?.() : await Saf.pickPhotoFiles?.();
+            const entries = res?.files ?? [];
+            const files: File[] = [];
+            for (const entry of entries) {
+              try {
+                const resp = await fetch(entry.url);
+                if (!resp.ok) continue;
+                const blob = await resp.blob();
+                files.push(new File([blob], entry.name, { type: entry.mime || blob.type || "application/octet-stream" }));
+              } catch {
+                // Skip unreadable file; continue importing remaining files.
+              }
+            }
+            return files;
+          }
+        : undefined,
 
     haptic(style) {
       if (platform === "ios") {
