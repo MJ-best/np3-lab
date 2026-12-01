@@ -11,6 +11,9 @@ import { CameraSelect } from "./CameraGuide";
 import { IconClose } from "./Icons";
 import { Overlay } from "./RecipeDetail";
 
+declare const __APP_VERSION__: string | undefined;
+declare const __APP_COMMIT__: string | undefined;
+
 /** Pro status: the paid-until date and subscription management, or where to learn about Pro. */
 function ProRow() {
   const e = entitlement.value;
@@ -218,13 +221,18 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             }}
           />
         </div>
-        {isAndroid && (
-          <div class="settings-about">
-            <strong>{t("aboutApp")}</strong>
-            <p class="hint">{t("unofficial")}</p>
-            <p class="hint">{t("creditsMobile")}</p>
-          </div>
-        )}
+        <div class="settings-about">
+          <strong>
+            {t("aboutApp")} · v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "dev"} (
+            {typeof __APP_COMMIT__ !== "undefined" ? __APP_COMMIT__ : "local"})
+          </strong>
+          {isAndroid && (
+            <>
+              <p class="hint">{t("unofficial")}</p>
+              <p class="hint">{t("creditsMobile")}</p>
+            </>
+          )}
+        </div>
       </div>
     </Overlay>
   );

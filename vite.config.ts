@@ -1,10 +1,22 @@
 /// <reference types="vitest/config" />
+import { execSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import preact from "@preact/preset-vite";
 import { defineConfig, type Plugin } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 import { withCsp } from "./scripts/csp.mjs";
+
+const APP_VERSION: string = JSON.parse(readFileSync(resolve(import.meta.dirname, "package.json"), "utf8")).version ?? "0.0.0";
+const APP_COMMIT = (() => {
+  try {
+    return execSync("git rev-parse --short HEAD", { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  } catch {
+    return "dev";
+  }
+})();
 
 const OUTPUT_NAME = "NP3-Lab.html";
 /** The hosted web version (npm run build:web → dist-web/, served by Firebase Hosting). */
@@ -35,6 +47,10 @@ function renameOutput(): Plugin {
 export default defineConfig({
   // Relative paths so the built file also works when opened via file://
   base: "./",
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __APP_COMMIT__: JSON.stringify(APP_COMMIT),
+  },
   // Only the hosted web version has extra pages (the privacy policy).
   publicDir: WEB ? "web" : false,
   // The hosted web version keeps the code and photos as separate files: the page shows up before the
